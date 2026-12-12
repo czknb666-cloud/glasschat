@@ -118,15 +118,14 @@ struct SettingsView: View {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.mint)
-                    Text(auth.siteName.map { "已连接到 \($0)" } ?? "已连接")
+                    Text("已连接到光语账号服务")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    if let v = auth.serverVersion {
-                        Text("v\(v)")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                    }
+                    Text(auth.serverURL.replacingOccurrences(of: "https://", with: ""))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 4)
             }

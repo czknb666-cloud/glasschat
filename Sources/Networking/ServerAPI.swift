@@ -1,61 +1,34 @@
 import Foundation
 
-// MARK: - 服务端模型（对齐 sub2api v0.2.26）
+// MARK: - 独立登录服务（glasschat-auth）的客户端
+//
+// 服务地址：https://chenapi.cyou/glasschat-api  →  Caddy → 127.0.0.1:8788
+// 用户表与 sub2api 完全隔离。
 
-/// sub2api 统一响应包：{ code, message, data }
-struct APIEnvelope<T: Decodable>: Decodable {
-    let code: Int?
-    let message: String?
-    let data: T?
+struct CaptchaChallenge: Codable, Hashable {
+    let id: String
+    let target: Double
+    let tolerance: Double
+    let expiresIn: Int
 }
 
 struct APIUser: Codable, Identifiable, Hashable {
     let id: String
     let email: String
     let username: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, email, username
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        // id 可能是数字也可能是字符串
-        if let s = try? c.decode(String.self, forKey: .id) {
-            id = s
-        } else if let i = try? c.decode(Int.self, forKey: .id) {
-            id = String(i)
-        } else {
-            id = UUID().uuidString
-        }
-        email = (try? c.decode(String.self, forKey: .email)) ?? ""
-        username = try? c.decode(String.self, forKey: .username)
-    }
-
-    init(id: String, email: String, username: String? = nil) {
-        self.id = id
-        self.email = email
-        self.username = username
-    }
 }
 
-struct AuthPayload: Codable {
-    let access_token: String
-    let refresh_token: String?
-    let expires_in: Int?
-    let token_type: String?
+struct AuthResponse: Codable {
+    let token: String
     let user: APIUser
 }
 
-struct PublicSettings: Codable {
-    let site_name: String?
-    let api_base_url: String?
-    let registration_enabled: Bool?
-    let email_verify_enabled: Bool?
-    let turnstile_enabled: Bool?
-    let turnstile_site_key: String?
-    let tencent_captcha_enabled: Bool?
-    let version: String?
+struct MeResponse: Codable {
+    let user: APIUser
+}
+
+struct APIErrorBody: Codable {
+    let error: String?
 }
 
 enum ServerError: LocalizedError {
@@ -76,13 +49,11 @@ enum ServerError: LocalizedError {
     }
 }
 
-// MARK: - 客户端
-
 struct ServerAPI {
     let baseURL: String
     var token: String?
 
-    static let defaultBase = "https://chenapi.cyou"
+    static let defaultBase = "https://chenapi.cyou/glasschat-api"
 
     private var normalized: String {
         var s = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,8 +68,7 @@ struct ServerAPI {
         return url
     }
 
-    /// 发请求并拆 sub2api 的 { code, message, data } 信封
-    private func call<T: Decodable>(_ path: String,
+    private func send<T: Decodable>(_ path: String,
                                     method: String = "GET",
                                     json: [String: Any]? = nil,
                                     as type: T.Type) async throws -> T {
@@ -120,59 +90,45 @@ struct ServerAPI {
         }
         if http.statusCode == 401 { throw ServerError.unauthorized }
 
-        let decoder = JSONDecoder()
-        // 先按信封解
-        if let env = try? decoder.decode(APIEnvelope<T>.self, from: data) {
-            if let payload = env.data {
-                return payload
+        if (200..<300).contains(http.statusCode) {
+            do {
+                return try JSONDecoder().decode(T.self, from: data)
+            } catch {
+                throw ServerError.transport("返回格式不对：\(error.localizedDescription)")
             }
-            let msg = env.message ?? (env.code == 0 ? "" : "服务器返回 code=\(env.code ?? -1)")
-            throw ServerError.server(http.statusCode, msg)
         }
-        // 再按无信封解（部分接口直接返回对象）
-        if (200..<300).contains(http.statusCode), let direct = try? decoder.decode(T.self, from: data) {
-            return direct
-        }
-        let raw = String(data: data, encoding: .utf8) ?? ""
-        throw ServerError.server(http.statusCode, String(raw.prefix(200)))
+        let message = (try? JSONDecoder().decode(APIErrorBody.self, from: data))?.error ?? ""
+        throw ServerError.server(http.statusCode, message)
     }
 
-    // MARK: 公共配置
+    // MARK: 接口
 
-    func publicSettings() async throws -> PublicSettings {
-        try await call("/api/v1/settings/public", as: PublicSettings.self)
+    func captcha() async throws -> CaptchaChallenge {
+        try await send("/auth/captcha", method: "POST", json: [:], as: CaptchaChallenge.self)
     }
 
-    // MARK: 认证
-
-    private struct Empty: Codable {}
-
-    func sendVerifyCode(email: String) async throws {
-        _ = try await call("/api/v1/auth/send-verify-code",
-                           method: "POST",
-                           json: ["email": email],
-                           as: Empty.self)
+    private func credentials(email: String, password: String, captchaId: String, offset: Double) -> [String: Any] {
+        ["email": email, "password": password, "captchaId": captchaId, "offset": offset]
     }
 
-    func login(email: String, password: String) async throws -> AuthPayload {
-        try await call("/api/v1/auth/login",
-                       method: "POST",
-                       json: ["email": email, "password": password],
-                       as: AuthPayload.self)
+    func register(email: String, password: String, captchaId: String, offset: Double) async throws -> AuthResponse {
+        try await send("/auth/register", method: "POST",
+                       json: credentials(email: email, password: password, captchaId: captchaId, offset: offset),
+                       as: AuthResponse.self)
     }
 
-    func register(email: String, password: String, verifyCode: String) async throws -> AuthPayload {
-        try await call("/api/v1/auth/register",
-                       method: "POST",
-                       json: ["email": email, "password": password, "verify_code": verifyCode],
-                       as: AuthPayload.self)
+    func login(email: String, password: String, captchaId: String, offset: Double) async throws -> AuthResponse {
+        try await send("/auth/login", method: "POST",
+                       json: credentials(email: email, password: password, captchaId: captchaId, offset: offset),
+                       as: AuthResponse.self)
     }
 
     func me() async throws -> APIUser {
-        try await call("/api/v1/auth/me", as: APIUser.self)
+        try await send("/me", as: MeResponse.self).user
     }
 
-    func logout() async {
-        _ = try? await call("/api/v1/auth/logout", method: "POST", as: Empty.self)
+    func health() async throws -> Bool {
+        struct Health: Codable { let ok: Bool }
+        return try await send("/health", as: Health.self).ok
     }
 }

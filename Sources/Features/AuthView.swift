@@ -3,21 +3,21 @@ import SwiftUI
 import UIKit
 #endif
 
-// MARK: - 滑块人机验证（客户端）
+// MARK: - 滑块人机验证（服务端签发目标位置）
 
 struct SliderCaptcha: View {
-    var onSolved: (Bool) -> Void
+    let target: Double
+    let tolerance: Double
+    var onSolved: (Double) -> Void
+    var onFail: () -> Void
+    var onRefresh: () -> Void
 
     @State private var dragX: CGFloat = 0
     @State private var released = false
-    @State private var target: Double = SliderCaptcha.pickTarget()
     @State private var failFlash = false
 
     private let knob: CGFloat = 46
     private let trackHeight: CGFloat = 52
-    private let tolerance = 0.07
-
-    static func pickTarget() -> Double { Double.random(in: 0.25...0.75) }
 
     var body: some View {
         GeometryReader { geo in
@@ -61,7 +61,7 @@ struct SliderCaptcha: View {
                             if abs(value - target) <= tolerance {
                                 released = true
                                 Haptics.success()
-                                onSolved(true)
+                                onSolved(value)
                             } else {
                                 Haptics.warning()
                                 withAnimation(.easeInOut(duration: 0.06).repeatCount(3, autoreverses: true)) {
@@ -69,10 +69,9 @@ struct SliderCaptcha: View {
                                 }
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
                                     failFlash = false
-                                    target = SliderCaptcha.pickTarget()
                                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragX = 0 }
                                 }
-                                onSolved(false)
+                                onFail()
                             }
                         }
                 )
@@ -88,8 +87,7 @@ struct SliderCaptcha: View {
                     Button {
                         released = false
                         dragX = 0
-                        target = SliderCaptcha.pickTarget()
-                        onSolved(false)
+                        onRefresh()
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 12, weight: .semibold))
@@ -120,18 +118,15 @@ struct AuthView: View {
     @State private var email = ""
     @State private var password = ""
     @State private var confirm = ""
-    @State private var verifyCode = ""
     @State private var serverDraft = ""
-    @State private var humanPassed = false
+    @State private var challenge: CaptchaChallenge?
+    @State private var solvedOffset: Double?
 
     private var canSubmit: Bool {
-        guard !auth.busy, humanPassed else { return false }
-        guard !email.isEmpty, !password.isEmpty else { return false }
-        if mode == .register {
-            guard password == confirm else { return false }
-            if auth.emailVerifyEnabled && verifyCode.isEmpty { return false }
-        }
-        return true
+        !email.isEmpty && !password.isEmpty
+            && (mode == .login || password == confirm)
+            && solvedOffset != nil && challenge != nil
+            && !auth.busy
     }
 
     var body: some View {
@@ -142,16 +137,17 @@ struct AuthView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         header
+
                         if !auth.isLoggedIn {
                             serverBlock
                             formBlock
-                            if auth.emailVerifyEnabled && mode == .register { verifyBlock }
                             captchaBlock
                         }
+
                         if let error = auth.error { notice(error, color: Palette.rose) }
                         if let info = auth.info { notice(info, color: Palette.mint) }
-                        if !auth.isLoggedIn { submitButton }
-                        if auth.isLoggedIn { logoutButton }
+
+                        if auth.isLoggedIn { logoutButton } else { submitButton }
                         Spacer(minLength: 20)
                     }
                     .padding(.horizontal, 18)
@@ -169,13 +165,15 @@ struct AuthView: View {
         }
         .task {
             serverDraft = auth.serverURL
-            await auth.loadSettings()
-            if auth.isLoggedIn { await auth.refreshMe() }
+            if auth.isLoggedIn {
+                await auth.refreshMe()
+            } else {
+                await refreshCaptcha()
+            }
         }
         .onChange(of: mode) { _, _ in
-            humanPassed = false
-            auth.error = nil
-            auth.info = nil
+            solvedOffset = nil
+            Task { await refreshCaptcha() }
         }
     }
 
@@ -196,17 +194,23 @@ struct AuthView: View {
                 Text(user.email)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
+                Text("已登录")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.mint)
             } else {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .font(.system(size: 34, weight: .light))
                     .foregroundStyle(Palette.accent)
-                Text(auth.siteName.map { "登录 \($0)" } ?? "登录到你的服务器")
+                Text(mode == .login ? "登录到光语账号" : "创建光语账号")
                     .font(.system(size: 17, weight: .semibold))
                     .padding(.top, 2)
-                if let v = auth.serverVersion {
-                    Text("服务端 v\(v)")
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(auth.online == false ? Palette.rose : (auth.online == true ? Palette.mint : Palette.amber))
+                        .frame(width: 6, height: 6)
+                    Text(auth.online == false ? "服务器未连通" : (auth.online == true ? "服务器正常" : "检测中…"))
                         .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -227,7 +231,11 @@ struct AuthView: View {
                     .keyboardType(.URL)
                 Button {
                     auth.serverURL = serverDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Task { await auth.loadSettings() }
+                    solvedOffset = nil
+                    Task {
+                        await auth.ping()
+                        await refreshCaptcha()
+                    }
                 } label: {
                     Text("保存")
                         .font(.system(size: 13, weight: .medium))
@@ -252,38 +260,6 @@ struct AuthView: View {
             field("密码", text: $password, keyboard: .default, secure: true)
             if mode == .register {
                 field("确认密码", text: $confirm, keyboard: .default, secure: true)
-            }
-            if mode == .register && !auth.registrationEnabled {
-                notice("服务端已关闭注册", color: Palette.amber)
-            }
-        }
-    }
-
-    private var verifyBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("邮箱验证码")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                TextField("6 位验证码", text: $verifyCode)
-                    .font(.system(size: 14))
-                    .keyboardType(.numberPad)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 11)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                Button {
-                    Task { await auth.sendVerifyCode(email: email) }
-                } label: {
-                    Text(auth.cooldown > 0 ? "\(auth.cooldown)s" : (auth.sendingCode ? "发送中…" : "发送"))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(auth.cooldown > 0 ? Color.secondary : Palette.accent)
-                        .frame(width: 74)
-                        .padding(.vertical, 11)
-                        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(auth.cooldown > 0 || auth.sendingCode)
             }
         }
     }
@@ -317,15 +293,36 @@ struct AuthView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if humanPassed {
+                if solvedOffset != nil {
                     Text("已通过").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.mint)
+                } else if auth.loadingCaptcha {
+                    Text("加载中…").font(.system(size: 11)).foregroundStyle(.tertiary)
                 }
             }
-            SliderCaptcha { ok in humanPassed = ok }
-            if auth.captchaEnabled {
-                Text("服务端已开启 Turnstile 人机验证，App 暂时无法代为通过，建议先用网页端登录后再回来。")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Palette.amber)
+
+            if let challenge {
+                SliderCaptcha(
+                    target: challenge.target,
+                    tolerance: challenge.tolerance,
+                    onSolved: { offset in solvedOffset = offset },
+                    onFail: { solvedOffset = nil },
+                    onRefresh: {
+                        solvedOffset = nil
+                        Task { await refreshCaptcha() }
+                    }
+                )
+            } else {
+                Button {
+                    Task { await refreshCaptcha() }
+                } label: {
+                    Text(auth.loadingCaptcha ? "加载中…" : "获取验证码")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Palette.accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -380,16 +377,27 @@ struct AuthView: View {
         .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    // MARK: 动作
+
+    private func refreshCaptcha() async {
+        solvedOffset = nil
+        challenge = await auth.loadCaptcha()
+    }
+
     private func submit() async {
+        guard let challenge, let offset = solvedOffset else { return }
         let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let ok: Bool
         switch mode {
         case .login:
-            ok = await auth.login(email: mail, password: password)
+            ok = await auth.login(email: mail, password: password, captcha: challenge, offset: offset)
         case .register:
-            ok = await auth.register(email: mail, password: password,
-                                     verifyCode: verifyCode.trimmingCharacters(in: .whitespaces))
+            ok = await auth.register(email: mail, password: password, captcha: challenge, offset: offset)
         }
-        if ok { dismiss() }
+        if ok {
+            dismiss()
+        } else {
+            await refreshCaptcha()
+        }
     }
 }
