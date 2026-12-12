@@ -63,7 +63,7 @@ final class AuthStore: ObservableObject {
     private func API() -> ServerAPI { ServerAPI(baseURL: serverURL, token: token) }
 
     func login(email: String, password: String, captcha: CaptchaChallenge, offset: Double) async -> Bool {
-        await perform {
+        await perform { [self] in
             let res = try await API().login(email: email, password: password,
                                             captchaId: captcha.id, offset: offset)
             self.apply(res)
@@ -71,7 +71,7 @@ final class AuthStore: ObservableObject {
     }
 
     func register(email: String, password: String, captcha: CaptchaChallenge, offset: Double) async -> Bool {
-        await perform {
+        await perform { [self] in
             let res = try await API().register(email: email, password: password,
                                                captchaId: captcha.id, offset: offset)
             self.apply(res)
