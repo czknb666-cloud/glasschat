@@ -39,7 +39,7 @@ final class LlamaEngine: ChatEngine {
                 }
                 defer { llama_model_free(rawModel) }
 
-                let trained = llama_n_ctx_train(rawModel)
+                let trained = llama_model_n_ctx_train(rawModel)
                 var cparams = llama_context_default_params()
                 cparams.n_ctx = min(4096, max(512, trained))
                 cparams.n_batch = 256
