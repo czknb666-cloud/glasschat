@@ -87,7 +87,7 @@ final class LlamaEngine: ChatEngine {
             llama_sampler_chain_add(chain, llama_sampler_init_dist(1234))
             defer { llama_sampler_free(chain) }
 
-            let eos = llama_vocab_eos(vocab)
+            var pendingBytes: [UInt8] = []
             var generated = 0
             let maxNew = 512
 
@@ -95,12 +95,18 @@ final class LlamaEngine: ChatEngine {
                 if Task.isCancelled { break }
 
                 var id = llama_sampler_sample(chain, ctx, -1)
-                if id == eos { break }
+                if llama_vocab_is_eog(vocab, id) { break }
 
+                // 注意：token 是按字节切的，一个汉字会被拆到多个 token 里，
+                // 必须攒够完整的 UTF-8 序列再输出，否则就是满屏乱码。
                 if let cstr = llama_vocab_get_text(vocab, id) {
-                    let piece = String(cString: cstr)
-                    if !piece.isEmpty {
-                        continuation.yield(piece)
+                    let len = strlen(cstr)
+                    if len > 0 {
+                        let raw = UnsafeRawPointer(cstr).assumingMemoryBound(to: UInt8.self)
+                        pendingBytes.append(contentsOf: UnsafeBufferPointer(start: raw, count: len))
+                        if let text = LlamaEngine.takeValidUTF8(&pendingBytes), !text.isEmpty {
+                            continuation.yield(text)
+                        }
                     }
                 }
 
@@ -108,6 +114,10 @@ final class LlamaEngine: ChatEngine {
                 batch = llama_batch_get_one(&next, 1)
                 if llama_decode(ctx, batch) != 0 { break }
                 generated += 1
+            }
+
+            if let rest = LlamaEngine.takeValidUTF8(&pendingBytes), !rest.isEmpty {
+                continuation.yield(rest)
             }
 
             continuation.finish()
@@ -118,6 +128,23 @@ final class LlamaEngine: ChatEngine {
     }
 
     // MARK: 工具
+
+    /// 从字节缓冲区里取出一段可安全解码的 UTF-8 前缀，剩余不完整字节留到下一轮。
+    /// 中文一个字 3 字节，常被切在两个 token 之间，直接 String(cString:) 就会变乱码。
+    static func takeValidUTF8(_ buffer: inout [UInt8]) -> String? {
+        guard !buffer.isEmpty else { return nil }
+        var cut = buffer.count
+        var tries = 0
+        while cut > 0 && tries < 4 {
+            if let s = String(bytes: buffer[0..<cut], encoding: .utf8) {
+                buffer.removeFirst(cut)
+                return s
+            }
+            cut -= 1
+            tries += 1
+        }
+        return nil
+    }
 
     private static func tokenize(_ text: String, vocab: OpaquePointer?, addSpecial: Bool) -> [llama_token] {
         // 第一个参数是 const char *，直接传 Swift String 即可隐式转换
