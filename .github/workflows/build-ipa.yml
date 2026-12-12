@@ -98,10 +98,15 @@ jobs:
             -DGGML_METAL_EMBED_LIBRARY=ON \
             -DGGML_OPENMP=OFF \
             -DGGML_BACKEND_DL=OFF
-          cmake --build build-llama --config Release -j 4 2>&1 | tail -30
+          cmake --build build-llama --config Release --target llama ggml --parallel 4 2>&1 | tail -25 || echo "首个目标失败，检查产物"
+          # 只编库目标，避免 llama.cpp 自带的 app/tools 目标（它们需要额外依赖）
+          if [ -z "$(find build-llama -name 'libllama.a' -print -quit)" ]; then
+            echo "库目标没产出，退回只编 llama"
+            cmake --build build-llama --config Release --target llama --parallel 4 2>&1 | tail -25
+          fi
           echo "--- 静态库 ---"
           find build-llama -name "*.a" -exec ls -lh {} \; | awk '{print $5, $9}'
-          test -n "$(find build-llama -name 'libllama.a' | head -1)"
+          test -n "$(find build-llama -name 'libllama.a' -print -quit)"
           test -f llama.cpp/include/llama.h
 
       - name: 配置编译参数
