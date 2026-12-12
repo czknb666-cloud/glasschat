@@ -34,7 +34,7 @@ final class LlamaEngine: ChatEngine {
 
             var mparams = llama_model_default_params()
             mparams.n_gpu_layers = 999
-            mparams.use_mmap = true
+            // 注意：新版 llama.cpp 已移除 llama_model_params.use_mmap（默认开）
 
             guard let rawModel = llama_model_load_from_file(path, mparams) else {
                 continuation.finish(throwing: EngineError.unavailable("模型加载失败（文件不完整或量化格式不支持）"))
