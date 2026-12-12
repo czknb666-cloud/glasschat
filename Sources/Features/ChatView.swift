@@ -328,17 +328,26 @@ struct MessageRow: View {
                 .glassSurface(20)
             }
         } else {
-            Text(display + (isLive ? "▍" : ""))
-                .font(.system(size: 15.5))
-                .lineSpacing(3)
-                .foregroundStyle(message.isError ? Palette.rose : .primary)
-                .textSelection(.enabled)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            MarkdownText(text: display + (isLive ? "▍" : ""),
+                         tint: message.isError ? Palette.rose : .primary)
                 .padding(.horizontal, 15)
                 .padding(.vertical, 12)
                 .glassSurface(20, tint: isUser ? Palette.accent : .clear)
+                .contextMenu {
+                    Button {
+                        copyBody()
+                    } label: {
+                        Label("复制这条", systemImage: "doc.on.doc")
+                    }
+                }
         }
+    }
+
+    private func copyBody() {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = display
+        #endif
+        Haptics.tap()
     }
 
     private var timeText: String {
