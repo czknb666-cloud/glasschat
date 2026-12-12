@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var showClearConfirm = false
     @State private var showAuth = false
     @StateObject private var auth = AuthStore.shared
+    @StateObject private var updater = UpdateChecker.shared
+    @State private var updateResult: String?
 
     private var onDeviceStatus: (available: Bool, text: String) { LocalBackends.appleOnDevice }
     private var installedLocalModels: [LocalModel] {
@@ -369,6 +371,37 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                Divider().opacity(0.4)
+
+                Button {
+                    Task { updateResult = await updater.checkManually() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if updater.checking {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        Text("检查更新")
+                            .font(.system(size: 13.5, weight: .medium))
+                        Spacer(minLength: 0)
+                        Text("build \(UpdateChecker.currentBuild)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(Palette.accent)
+                }
+                .buttonStyle(.plain)
+                .disabled(updater.checking)
+
+                if let updateResult {
+                    Text(updateResult)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)

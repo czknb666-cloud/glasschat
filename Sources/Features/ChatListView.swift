@@ -7,6 +7,8 @@ struct ChatListView: View {
     @State private var renameTarget: Conversation?
     @State private var renameText = ""
     @State private var query = ""
+    @StateObject private var updater = UpdateChecker.shared
+    @Environment(\.openURL) private var openURL
 
     private let suggestions = [
         ("square.and.pencil", "帮我写一份周报"),
@@ -61,6 +63,7 @@ struct ChatListView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         header
+                        updateBanner
                         searchField
 
                         if filtered.isEmpty {
@@ -139,6 +142,9 @@ struct ChatListView: View {
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                await updater.checkSilently()
+            }
             .navigationDestination(for: UUID.self) { id in
                 ChatView(conversationID: id)
             }
@@ -157,6 +163,57 @@ struct ChatListView: View {
     }
 
     // MARK: 顶部
+
+    @ViewBuilder
+    private var updateBanner: some View {
+        if let latest = updater.latest, updater.hasUpdate {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().fill(Palette.accent.opacity(0.16))
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                }
+                .frame(width: 38, height: 38)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("有新版 \(latest.version)（build \(latest.build)）")
+                        .font(.system(size: 14.5, weight: .semibold))
+                    Text(latest.notes?.first ?? "点击去服务器下载")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+
+                Button {
+                    if let url = URL(string: latest.url) { openURL(url) }
+                } label: {
+                    Text("下载")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Palette.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { updater.dismiss() }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Palette.accent.opacity(0.25), lineWidth: 1)
+            )
+        }
+    }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -204,8 +261,7 @@ struct ChatListView: View {
         }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 8) {
+    private var searchField: some View {        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.tertiary)
