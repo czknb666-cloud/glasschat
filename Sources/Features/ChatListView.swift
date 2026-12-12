@@ -9,6 +9,7 @@ struct ChatListView: View {
     @State private var query = ""
     @StateObject private var updater = UpdateChecker.shared
     @Environment(\.openURL) private var openURL
+    @State private var showUpdateSheet = false
 
     private let suggestions = [
         ("square.and.pencil", "帮我写一份周报"),
@@ -144,6 +145,15 @@ struct ChatListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task {
                 await updater.checkSilently()
+                if updater.hasUpdate { showUpdateSheet = true }
+            }
+            .sheet(isPresented: $showUpdateSheet) {
+                if let info = updater.latest {
+                    UpdateSheet(info: info,
+                                currentVersion: UpdateChecker.currentVersion,
+                                currentBuild: UpdateChecker.currentBuild,
+                                onLater: { updater.dismiss() })
+                }
             }
             .navigationDestination(for: UUID.self) { id in
                 ChatView(conversationID: id)
@@ -187,7 +197,7 @@ struct ChatListView: View {
                 Spacer(minLength: 0)
 
                 Button {
-                    if let url = URL(string: latest.url) { openURL(url) }
+                    showUpdateSheet = true
                 } label: {
                     Text("下载")
                         .font(.system(size: 13, weight: .semibold))

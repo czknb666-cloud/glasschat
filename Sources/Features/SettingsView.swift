@@ -12,6 +12,7 @@ struct SettingsView: View {
     @StateObject private var auth = AuthStore.shared
     @StateObject private var updater = UpdateChecker.shared
     @State private var updateResult: String?
+    @State private var showUpdateSheet = false
 
     private var onDeviceStatus: (available: Bool, text: String) { LocalBackends.appleOnDevice }
     private var installedLocalModels: [LocalModel] {
@@ -41,6 +42,14 @@ struct SettingsView: View {
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showUpdateSheet) {
+                if let info = updater.latest {
+                    UpdateSheet(info: info,
+                                currentVersion: UpdateChecker.currentVersion,
+                                currentBuild: UpdateChecker.currentBuild,
+                                onLater: { updater.dismiss() })
+                }
+            }
             .sheet(item: $editingProvider) { p in
                 ProviderEditorView(profile: p) { saved in
                     settings.upsert(saved)
@@ -375,7 +384,10 @@ struct SettingsView: View {
                 Divider().opacity(0.4)
 
                 Button {
-                    Task { updateResult = await updater.checkManually() }
+                    Task {
+                        updateResult = await updater.checkManually()
+                        if updater.hasUpdate { showUpdateSheet = true }
+                    }
                 } label: {
                     HStack(spacing: 8) {
                         if updater.checking {
