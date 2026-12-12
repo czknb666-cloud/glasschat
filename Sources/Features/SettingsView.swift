@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var editingProvider: ProviderProfile?
     @State private var showNewProvider = false
     @State private var showClearConfirm = false
+    @State private var showAuth = false
+    @StateObject private var auth = AuthStore.shared
 
     private var onDeviceStatus: (available: Bool, text: String) { LocalBackends.appleOnDevice }
     private var installedLocalModels: [LocalModel] {
@@ -22,6 +24,7 @@ struct SettingsView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         header
+                        accountBlock
                         providerBlock
                         defaultBlock
                         appearanceBlock
@@ -70,6 +73,83 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: 账号
+
+    private var accountBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            blockTitle("账号", "登录后对话同步到自己的服务器")
+
+            Button {
+                showAuth = true
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle().fill(Palette.accent.opacity(0.16))
+                        Image(systemName: auth.isLoggedIn ? "person.fill.checkmark" : "person.fill")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Palette.accent)
+                    }
+                    .frame(width: 38, height: 38)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(auth.isLoggedIn ? (auth.user?.email ?? "已登录") : "未登录")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Text(auth.isConfigured ? auth.serverURL : "还没填服务器地址")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Text(auth.isLoggedIn ? "管理" : "登录")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Palette.accent)
+                }
+                .padding(13)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            if auth.isLoggedIn {
+                Button {
+                    Task { await auth.sync(with: store) }
+                } label: {
+                    HStack(spacing: 8) {
+                        if auth.busy { ProgressView().controlSize(.small) }
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("同步对话")
+                            .font(.system(size: 14, weight: .medium))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Palette.accent)
+                    .padding(13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(auth.busy)
+            }
+
+            if let error = auth.error {
+                Text(error)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.rose)
+                    .padding(.horizontal, 4)
+            }
+            if let info = auth.info {
+                Text(info)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.mint)
+                    .padding(.horizontal, 4)
+            }
+        }
+        .sheet(isPresented: $showAuth) {
+            AuthView()
+        }
     }
 
     // MARK: 服务商

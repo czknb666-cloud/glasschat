@@ -94,6 +94,21 @@ final class ChatStore: ObservableObject {
         scheduleSave()
     }
 
+    /// 和服务端全量合并：同 id 取 updatedAt 较新的那份。
+    func mergeFromServer(_ remote: [Conversation]) {
+        var map: [UUID: Conversation] = [:]
+        for c in conversations { map[c.id] = c }
+        for r in remote {
+            if let local = map[r.id] {
+                if r.updatedAt > local.updatedAt { map[r.id] = r }
+            } else {
+                map[r.id] = r
+            }
+        }
+        conversations = map.values.sorted { $0.updatedAt > $1.updatedAt }
+        scheduleSave()
+    }
+
     // MARK: 发送
 
     func send(text: String, in conversationID: UUID, engine: ChatEngine, system: String) {
