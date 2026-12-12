@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+
+# Xcode / XcodeGen 产物
+*.xcodeproj
+*.xcworkspace
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# 打包产物
+out/
+*.ipa
+*.app.zip
+*.log
+
+# Python
+__pycache__/
+*.pyc
+
+# 本地私密配置
+.env

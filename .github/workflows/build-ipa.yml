@@ -1,0 +1,182 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "构建机（iPhone 26 SDK 需要 macos-26）"
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
+      with_apple_fm:
+        description: "启用 Apple 端侧模型（需要 Xcode 26 SDK）"
+        type: boolean
+        default: true
+      with_llama:
+        description: "启用本地 GGUF 推理（会现编译 llama.cpp，约 10-20 分钟）"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "Resources/**"
+      - "project.yml"
+      - ".github/workflows/build-ipa.yml"
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 60
+
+    env:
+      SCHEME: GlassChat
+      PRODUCT: GlassChat
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          echo "runner: $RUNNER_OS $(sw_vers -productVersion)"
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version || true
+          sw_vers
+
+      - name: 选择最新 Xcode
+        run: |
+          set -euo pipefail
+          if [ -n "${XCODE_APP:-}" ] && [ -d "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP"
+          else
+            CANDIDATE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort | tail -1 || true)
+            if [ -n "$CANDIDATE" ]; then
+              sudo xcode-select -s "$CANDIDATE"
+            fi
+          fi
+          xcodebuild -version
+          echo "SDK:" && xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: 安装 XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate --spec project.yml
+
+      # ── 可选：编译 llama.cpp 静态 xcframework ────────────────────────────
+      - name: 编译 llama.cpp（可选）
+        if: ${{ inputs.with_llama }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git llama.cpp
+          cd llama.cpp
+          chmod +x build-xcframework.sh
+          ./build-xcframework.sh
+          ls -la build-apple/ || true
+          test -d build-apple/llama.xcframework
+
+      - name: 配置编译参数
+        id: cfg
+        run: |
+          set -euo pipefail
+          COND=""
+          EXTRA=""
+          if [ "${{ inputs.with_apple_fm }}" = "true" ]; then
+            COND="$COND APPLE_FM"
+          fi
+          if [ "${{ inputs.with_llama }}" = "true" ]; then
+            COND="$COND LOCAL_LLAMA"
+            EXTRA="FRAMEWORK_SEARCH_PATHS=$(pwd)/llama.cpp/build-apple OTHER_LDFLAGS=-framework\ llama\ -lc++ SWIFT_OBJC_BRIDGING_HEADER=$(pwd)/Support/Llama-Bridging-Header.h"
+          fi
+          COND="${COND:- }"
+          echo "conditions=$COND" >> "$GITHUB_OUTPUT"
+          {
+            echo "extra<<EOF"
+            echo "$EXTRA"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "编译条件: [$COND]"
+
+      - name: 构建（带端侧模型）
+        id: build_primary
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project GlassChat.xcodeproj \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="${{ steps.cfg.outputs.conditions }}" \
+            ${{ steps.cfg.outputs.extra }} \
+            build 2>&1 | tee build_primary.log | tail -80
+
+      # 端侧模型（FoundationModels）和液态玻璃 API 在不同 Xcode 版本上可能有差异，
+      # 一旦编译失败自动降级重编一次（关掉两个新 API），保证一定有产物。
+      - name: 构建（降级：关掉端侧模型 + 用等效玻璃实现）
+        if: steps.build_primary.outcome == 'failure'
+        run: |
+          set -o pipefail
+          echo "::warning::首次构建失败，降级到 FALLBACK_BUILD + LEGACY_GLASS 重新编译"
+          xcodebuild \
+            -project GlassChat.xcodeproj \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="FALLBACK_BUILD LEGACY_GLASS" \
+            ${{ steps.cfg.outputs.extra }} \
+            build 2>&1 | tee build_fallback.log | tail -80
+
+      - name: 打包未签名 IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/$PRODUCT.app"
+          test -d "$APP" || { echo "构建产物缺失"; ls -R build/Build/Products || true; exit 1; }
+          chmod +x scripts/package_ipa.sh
+          ./scripts/package_ipa.sh "$APP" "out/${PRODUCT}-unsigned.ipa" "$PRODUCT"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "out/${PRODUCT}.app.zip"
+
+      - name: 构建信息
+        if: always()
+        run: |
+          {
+            echo "### 构建结果"
+            echo ""
+            echo "- runner: \`${{ inputs.runner || 'macos-26' }}\`"
+            echo "- 主构建: \`${{ steps.build_primary.outcome }}\`"
+            echo "- 编译条件: \`${{ steps.cfg.outputs.conditions }}\`"
+            echo ""
+            xcodebuild -version || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GlassChat-ipa
+          path: |
+            out/*.ipa
+            out/*.app.zip
+            build_primary.log
+            build_fallback.log
+          retention-days: 14
+          if-no-files-found: warn
