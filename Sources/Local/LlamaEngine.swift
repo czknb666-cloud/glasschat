@@ -18,7 +18,7 @@ final class LlamaEngine: ChatEngine {
     }
 
     func stream(system: String, messages: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { continuation in
+        AsyncThrowingStream<String, Error> { continuation in
             let task = Task {
                 let path = AppPaths.models.appendingPathComponent(model.fileName).path
                 guard FileManager.default.fileExists(atPath: path) else {
@@ -114,12 +114,16 @@ final class LlamaEngine: ChatEngine {
     // MARK: 工具
 
     private static func tokenize(_ text: String, vocab: OpaquePointer?, addSpecial: Bool) -> [llama_token] {
-        let utf8 = Array(text.utf8)
-        let needed = llama_tokenize(vocab, utf8, Int32(utf8.count), nil, 0, addSpecial, true)
-        if needed <= 0 { return [] }
-        var buffer = [llama_token](repeating: 0, count: Int(needed))
-        let written = llama_tokenize(vocab, utf8, Int32(utf8.count), &buffer, needed, addSpecial, true)
-        if written <= 0 { return [] }
+        // llama_tokenize 的第一个参数是 const char *，直接传 Swift String 即可隐式转换
+        var buffer = [llama_token](repeating: 0, count: 1024)
+        let written = llama_tokenize(vocab,
+                                     text,
+                                     Int32(text.utf8.count),
+                                     &buffer,
+                                     Int32(buffer.count),
+                                     addSpecial,
+                                     true)
+        guard written > 0 else { return [] }
         return Array(buffer.prefix(Int(written)))
     }
 
