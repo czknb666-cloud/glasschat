@@ -24,7 +24,7 @@ struct ProviderEditorView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                AuroraBackground()
+                AppBackground()
                 ScrollView {
                     VStack(spacing: 14) {
                         fieldBlock("名称") {
@@ -95,7 +95,7 @@ struct ProviderEditorView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
                                 .background(
-                                    LinearGradient(colors: [Palette.accent, Palette.violet],
+                                    LinearGradient(colors: [Palette.accent, Palette.accent],
                                                    startPoint: .leading, endPoint: .trailing),
                                     in: Capsule()
                                 )

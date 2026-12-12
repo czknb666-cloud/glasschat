@@ -17,7 +17,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                AuroraBackground()
+                AppBackground()
 
                 ScrollView {
                     VStack(spacing: 18) {
@@ -227,7 +227,7 @@ struct SettingsView: View {
                             .background {
                                 Capsule().fill(
                                     settings.settings.appearance == item
-                                        ? AnyShapeStyle(LinearGradient(colors: [Palette.accent, Palette.violet],
+                                        ? AnyShapeStyle(LinearGradient(colors: [Palette.accent, Palette.accent],
                                                                        startPoint: .leading, endPoint: .trailing))
                                         : AnyShapeStyle(Color.clear)
                                 )
@@ -280,7 +280,7 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "info.circle")
                         .foregroundStyle(Palette.accent)
                     Text("光语 GlassChat")
                         .font(.system(size: 15, weight: .semibold, design: .rounded))

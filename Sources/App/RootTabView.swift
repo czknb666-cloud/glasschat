@@ -79,7 +79,7 @@ struct QuickStartView: View {
 
     var body: some View {
         ZStack {
-            AuroraBackground()
+            AppBackground()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -92,7 +92,7 @@ struct QuickStartView: View {
                     .padding(.top, 28)
 
                     choiceCard(
-                        icon: "sparkles",
+                        icon: "cpu",
                         title: "Apple 端侧模型",
                         subtitle: onDevice.available
                             ? "已可用 · 完全离线、不联网、不花钱"

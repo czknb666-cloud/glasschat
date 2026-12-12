@@ -56,7 +56,7 @@ struct ChatListView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
-                AuroraBackground()
+                AppBackground()
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -124,7 +124,7 @@ struct ChatListView: View {
                                 .foregroundStyle(.white)
                                 .frame(width: 56, height: 56)
                                 .background(
-                                    LinearGradient(colors: [Palette.accent, Palette.violet],
+                                    LinearGradient(colors: [Palette.accent, Palette.accent],
                                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                                     in: Circle()
                                 )
@@ -246,7 +246,7 @@ struct ChatListView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ZStack {
                         Circle().fill(Palette.accent.opacity(0.18))
-                        Image(systemName: "sparkles")
+                        Image(systemName: "bubble.left.and.bubble.right")
                             .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(Palette.accent)
                     }

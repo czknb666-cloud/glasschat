@@ -20,7 +20,7 @@ struct ModelsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                AuroraBackground()
+                AppBackground()
 
                 ScrollView {
                     VStack(spacing: 22) {
@@ -145,7 +145,7 @@ struct ModelsView: View {
                             .padding(.vertical, 8)
                             .background {
                                 Capsule().fill(selected
-                                               ? AnyShapeStyle(LinearGradient(colors: [Palette.accent, Palette.violet],
+                                               ? AnyShapeStyle(LinearGradient(colors: [Palette.accent, Palette.accent],
                                                                               startPoint: .leading, endPoint: .trailing))
                                                : AnyShapeStyle(Color.clear))
                             }
@@ -229,8 +229,7 @@ struct ModelsView: View {
                         Text("使用").font(.system(size: 13, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(LinearGradient(colors: [Palette.violet, Palette.accent],
-                                                       startPoint: .leading, endPoint: .trailing), in: Capsule())
+                            .background(Palette.violet, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -418,7 +417,7 @@ struct ModelRow: View {
                 Circle()
                     .trim(from: 0, to: max(0.02, progress))
                     .stroke(
-                        AngularGradient(colors: [tint, Palette.accent, tint],
+                        AngularGradient(colors: [tint, tint, tint],
                                         center: .center,
                                         startAngle: .degrees(0),
                                         endAngle: .degrees(360)),
@@ -483,7 +482,7 @@ struct ModelRow: View {
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 13).padding(.vertical, 7)
-                .background(LinearGradient(colors: [tint, tint.opacity(0.75)],
+                .background(LinearGradient(colors: [tint, tint],
                                            startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
             }
             .buttonStyle(.plain)
@@ -498,7 +497,7 @@ struct ModelRow: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(tint.opacity(0.16))
                     Capsule()
-                        .fill(LinearGradient(colors: [tint, Palette.accent],
+                        .fill(LinearGradient(colors: [tint, tint],
                                              startPoint: .leading, endPoint: .trailing))
                         .frame(width: max(6, geo.size.width * progress))
                 }
@@ -540,7 +539,7 @@ struct DownloadLogSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                AuroraBackground()
+                AppBackground()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(model.displayName)

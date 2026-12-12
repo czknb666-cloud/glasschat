@@ -41,23 +41,14 @@ struct GlassSurface: ViewModifier {
                         .fill(.ultraThinMaterial)
                     if tint != .clear {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(tint.opacity(0.20))
+                            .fill(tint.opacity(0.10))
                     }
-                    // 顶部高光
+                    // 极细描边：玻璃的边，不是发光的高光
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [.white.opacity(0.55), .white.opacity(0.06), .white.opacity(0.18)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1
-                        )
+                        .strokeBorder(Palette.separator.opacity(0.6), lineWidth: 0.5)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
-            .shadow(color: .black.opacity(0.10), radius: 3, x: 0, y: 1)
     }
 }
 

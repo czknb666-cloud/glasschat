@@ -11,6 +11,7 @@ struct ChatView: View {
 
     @State private var draft = ""
     @State private var showClearConfirm = false
+    @State private var showLibrary = false
 
     private var convo: Conversation? { store.conversation(conversationID) }
     private var messages: [ChatMessage] { convo?.messages ?? [] }
@@ -22,7 +23,7 @@ struct ChatView: View {
 
     var body: some View {
         ZStack {
-            AuroraBackground()
+            AppBackground()
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -66,8 +67,18 @@ struct ChatView: View {
                 isStreaming: store.isStreaming,
                 placeholder: placeholderText,
                 onSend: send,
-                onStop: { store.stop() }
+                onStop: { store.stop() },
+                onOpenLibrary: { showLibrary = true }
             )
+        }
+        .sheet(isPresented: $showLibrary) {
+            PromptLibraryView { item in
+                if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    draft = item.text
+                } else {
+                    draft += "\n" + item.text
+                }
+            }
         }
         .navigationTitle(convo?.title ?? "对话")
         .navigationBarTitleDisplayMode(.inline)
@@ -86,6 +97,10 @@ struct ChatView: View {
                         copyAll()
                     } label: {
                         Label("复制全文", systemImage: "doc.on.doc")
+                    }
+
+                    ShareLink(item: exportText) {
+                        Label("导出对话", systemImage: "square.and.arrow.up")
                     }
 
                     Button(role: .destructive) {
@@ -151,7 +166,7 @@ struct ChatView: View {
                 Button {
                     pick(.appleOnDevice)
                 } label: {
-                    Label("Apple 端侧模型 · \(onDeviceStatus.text)", systemImage: "sparkles")
+                    Label("Apple 端侧模型 · \(onDeviceStatus.text)", systemImage: "cpu")
                 }
                 .disabled(!onDeviceStatus.available)
             }
@@ -228,6 +243,15 @@ struct ChatView: View {
         }
     }
 
+    private var exportText: String {
+        let title = convo?.title ?? "对话"
+        let body = messages
+            .filter { $0.role != .system }
+            .map { ($0.role == .user ? "**我：**\n" : "") + $0.content }
+            .joined(separator: "\n\n---\n\n")
+        return "# \(title)\n\n\(body)\n"
+    }
+
     private func copyAll() {
         let text = messages
             .filter { $0.role != .system }
@@ -256,6 +280,8 @@ struct MessageRow: View {
     let message: ChatMessage
     let isLive: Bool
     let liveText: String
+
+    @StateObject private var speech = SpeechService.shared
 
     private var isUser: Bool { message.role == .user }
     private var display: String {
@@ -288,6 +314,17 @@ struct MessageRow: View {
                     Text(timeText)
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
+
+                    if !isUser && !isLive && !display.isEmpty {
+                        Button {
+                            speech.toggle(text: display, id: message.id)
+                        } label: {
+                            Image(systemName: speech.isSpeaking(message.id) ? "speaker.slash.fill" : "speaker.wave.2")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal, 4)
             }
@@ -300,12 +337,12 @@ struct MessageRow: View {
         ZStack {
             Circle()
                 .fill(isUser
-                      ? LinearGradient(colors: [Palette.accent.opacity(0.9), Palette.violet.opacity(0.9)],
+                      ? LinearGradient(colors: [Palette.accent, Palette.accent],
                                        startPoint: .top, endPoint: .bottom)
-                      : LinearGradient(colors: [Palette.mint.opacity(0.35), Palette.mint.opacity(0.12)],
+                      : LinearGradient(colors: [Palette.mint.opacity(0.20), Palette.mint.opacity(0.20)],
                                        startPoint: .top, endPoint: .bottom))
                 .frame(width: 30, height: 30)
-            Image(systemName: isUser ? "person.fill" : "sparkles")
+            Image(systemName: isUser ? "person.fill" : "quote.bubble.fill")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(isUser ? .white : Palette.mint)
         }
