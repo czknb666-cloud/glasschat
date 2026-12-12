@@ -396,7 +396,9 @@ struct ModelRow: View {
         .contextMenu {
             if installed {
                 Button { onUse() } label: { Label("设为默认", systemImage: "checkmark.circle") }
-                Button(role: .destructive) { onDelete() } label: { Label("删除模型", systemImage: "trash") }
+                if !model.isBundled {
+                    Button(role: .destructive) { onDelete() } label: { Label("删除模型", systemImage: "trash") }
+                }
             }
             if (library.logs[model.id]?.isEmpty == false) || library.failures[model.id] != nil {
                 Button { onLogs() } label: { Label("下载日志", systemImage: "doc.text.magnifyingglass") }
@@ -435,6 +437,9 @@ struct ModelRow: View {
             return "\(Format.bytes(library.received[model.id] ?? 0)) / \(Format.bytes(library.total[model.id] ?? model.approxBytes))"
         }
         if installed {
+            if model.isBundled {
+                return "随 App 打包 · \(Format.bytes(library.sizeOnDisk(of: model))) · 无需下载"
+            }
             return "\(Format.bytes(library.sizeOnDisk(of: model))) · 已下载"
         }
         return "\(model.author) · \(model.quantization) · \(model.sizeText)"

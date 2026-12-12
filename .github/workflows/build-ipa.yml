@@ -18,6 +18,10 @@ on:
         description: "启用本地 GGUF 推理（会现编译 llama.cpp，约 10-20 分钟）"
         type: boolean
         default: false
+      bundle_model:
+        description: "把 Qwen2.5 0.5B（398MB）打进 App，装完即可离线对话"
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths:
@@ -172,6 +176,19 @@ jobs:
             SWIFT_ACTIVE_COMPILATION_CONDITIONS="FALLBACK_BUILD LEGACY_GLASS" \
             ${{ steps.cfg.outputs.extra }} \
             build 2>&1 | tee build_fallback.log | tail -80
+
+      # 模型不进 git（单文件超 100MB 推不上去），构建后直接塞进 .app 根目录
+      - name: 塞入内置模型
+        if: ${{ inputs.bundle_model }}
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/$PRODUCT.app"
+          test -d "$APP" || { echo "找不到 $APP"; exit 1; }
+          URL="https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf"
+          echo "下载内置模型…"
+          curl -L --fail --retry 3 --retry-delay 5 --max-time 1800 -o "$APP/bundled.gguf" "$URL"
+          ls -lh "$APP/bundled.gguf"
+          test -s "$APP/bundled.gguf"
 
       - name: 打包未签名 IPA
         run: |

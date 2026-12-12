@@ -230,7 +230,7 @@ final class ModelLibrary: ObservableObject {
     // MARK: 磁盘
 
     func url(for model: LocalModel) -> URL {
-        AppPaths.models.appendingPathComponent(model.fileName)
+        LocalModelFile.url(for: model)
     }
 
     func refreshInstalled() {
@@ -242,7 +242,7 @@ final class ModelLibrary: ObservableObject {
             if let attrs = try? fm.attributesOfItem(atPath: u.path),
                let size = (attrs[.size] as? NSNumber)?.int64Value, size > 1_000_000 {
                 found.insert(model.id)
-                totalBytes += size
+                if !model.isBundled { totalBytes += size }
             }
         }
         installed = found
@@ -258,6 +258,7 @@ final class ModelLibrary: ObservableObject {
     }
 
     func delete(_ model: LocalModel) {
+        guard !model.isBundled else { return }   // 内置的删不掉
         cancel(model)
         try? FileManager.default.removeItem(at: url(for: model))
         failures[model.id] = nil

@@ -23,7 +23,7 @@ final class LlamaEngine: ChatEngine {
         let (stream, continuation) = AsyncThrowingStream<String, Error>.makeStream()
 
         let task = Task { [model] in
-            let path = AppPaths.models.appendingPathComponent(model.fileName).path
+            let path = LocalModelFile.url(for: model).path
             guard FileManager.default.fileExists(atPath: path) else {
                 continuation.finish(throwing: EngineError.unavailable("模型文件不存在，请先下载"))
                 return

@@ -70,6 +70,8 @@ struct LocalModel: Identifiable, Hashable {
     let contextNote: String
     /// 主色（用于图标底纹）
     let tintKey: String
+    /// 是否随 App 一起打包（用 Bundle.main 里的 bundled.gguf）
+    var isBundled: Bool = false
 
     var fileName: String { "\(id).gguf" }
 
@@ -92,9 +94,43 @@ struct LocalModel: Identifiable, Hashable {
     }
 }
 
+/// 模型文件的实际位置：内置的走 Bundle，下载的走沙盒
+enum LocalModelFile {
+    static let bundledResource = "bundled"
+
+    static var bundledURL: URL? {
+        Bundle.main.url(forResource: bundledResource, withExtension: "gguf")
+    }
+
+    static func url(for model: LocalModel) -> URL {
+        if model.isBundled, let bundled = bundledURL {
+            return bundled
+        }
+        return AppPaths.models.appendingPathComponent(model.fileName)
+    }
+}
+
 enum LocalModelCatalog {
+    /// 随包内置的模型 id
+    static let bundledID = "bundled-qwen2.5-0.5b"
+
     /// 体积从小到大：新机先跑通链路
     static let all: [LocalModel] = [
+        LocalModel(
+            id: bundledID,
+            shortName: "Qwen2.5 0.5B（内置）",
+            displayName: "Qwen2.5 0.5B Instruct · 随包安装",
+            author: "阿里通义",
+            params: "0.5B",
+            quantization: "Q4_K_M",
+            approxBytes: 398_000_000,
+            repo: "bartowski/Qwen2.5-0.5B-Instruct-GGUF",
+            file: "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+            note: "已打包进 App，装完即可离线对话",
+            contextNote: "32K 上下文",
+            tintKey: "accent",
+            isBundled: true
+        ),
         LocalModel(
             id: "qwen2.5-0.5b-instruct-q4km",
             shortName: "Qwen2.5 0.5B",
