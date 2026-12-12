@@ -6,6 +6,7 @@ struct ChatListView: View {
     @State private var path = [UUID]()
     @State private var renameTarget: Conversation?
     @State private var renameText = ""
+    @State private var query = ""
 
     private let suggestions = [
         ("square.and.pencil", "帮我写一份周报"),
@@ -14,43 +15,102 @@ struct ChatListView: View {
         ("lightbulb", "给我三个周末出游的点子")
     ]
 
+    // MARK: 分组
+
+    private struct DayGroup: Identifiable {
+        let id: String
+        let title: String
+        let items: [Conversation]
+    }
+
+    private var filtered: [Conversation] {
+        let all = store.sortedConversations
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return all }
+        return all.filter {
+            $0.title.localizedCaseInsensitiveContains(q) ||
+            $0.preview.localizedCaseInsensitiveContains(q)
+        }
+    }
+
+    private var groups: [DayGroup] {
+        let cal = Calendar.current
+        var today: [Conversation] = []
+        var yesterday: [Conversation] = []
+        var week: [Conversation] = []
+        var older: [Conversation] = []
+        for c in filtered {
+            if cal.isDateInToday(c.updatedAt) { today.append(c) }
+            else if cal.isDateInYesterday(c.updatedAt) { yesterday.append(c) }
+            else if let days = cal.dateComponents([.day], from: c.updatedAt, to: Date()).day, days < 7 { week.append(c) }
+            else { older.append(c) }
+        }
+        return [
+            DayGroup(id: "today", title: "今天", items: today),
+            DayGroup(id: "yesterday", title: "昨天", items: yesterday),
+            DayGroup(id: "week", title: "最近七天", items: week),
+            DayGroup(id: "older", title: "更早", items: older)
+        ].filter { !$0.items.isEmpty }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
                 AuroraBackground()
 
                 ScrollView {
-                    VStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 16) {
                         header
-                        if store.sortedConversations.isEmpty {
+                        searchField
+
+                        if filtered.isEmpty {
                             emptyState
                         } else {
-                            ForEach(store.sortedConversations) { convo in
-                                NavigationLink(value: convo.id) {
-                                    ConversationRow(convo: convo)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button {
-                                        renameTarget = convo
-                                        renameText = convo.title
-                                    } label: {
-                                        Label("重命名", systemImage: "pencil")
+                            ForEach(groups) { group in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 6) {
+                                        Text(group.title)
+                                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                            .foregroundStyle(.secondary)
+                                        Text("\(group.items.count)")
+                                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                            .foregroundStyle(.tertiary)
                                     }
-                                    Button(role: .destructive) {
-                                        store.delete(convo.id)
-                                    } label: {
-                                        Label("删除", systemImage: "trash")
+                                    .padding(.leading, 4)
+
+                                    VStack(spacing: 8) {
+                                        ForEach(group.items) { convo in
+                                            NavigationLink(value: convo.id) {
+                                                SessionRow(convo: convo,
+                                                           isStreaming: store.isStreaming && convo.messages.last?.id == store.liveMessageID)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .contextMenu {
+                                                Button {
+                                                    renameTarget = convo
+                                                    renameText = convo.title
+                                                } label: {
+                                                    Label("重命名", systemImage: "pencil")
+                                                }
+                                                Button(role: .destructive) {
+                                                    store.delete(convo.id)
+                                                } label: {
+                                                    Label("删除", systemImage: "trash")
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                        Spacer(minLength: 90)
+
+                        Spacer(minLength: 96)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .padding(.top, 6)
                 }
                 .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
 
                 VStack {
                     Spacer()
@@ -59,19 +119,21 @@ struct ChatListView: View {
                         Button {
                             startNew()
                         } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 17, weight: .bold))
-                                Text("新对话")
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 14)
+                            Image(systemName: "plus")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 56, height: 56)
+                                .background(
+                                    LinearGradient(colors: [Palette.accent, Palette.violet],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    in: Circle()
+                                )
+                                .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                                .shadow(color: Palette.accent.opacity(0.45), radius: 16, x: 0, y: 8)
                         }
-                        .buttonStyle(.glass(Palette.accent, radius: 26))
+                        .buttonStyle(.plain)
                         .padding(.trailing, 20)
-                        .padding(.bottom, 14)
+                        .padding(.bottom, 12)
                     }
                 }
             }
@@ -97,78 +159,136 @@ struct ChatListView: View {
     // MARK: 顶部
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("对话")
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
                 Spacer()
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(settings.resolvedDefaultTarget() == nil ? Palette.amber : Palette.mint)
-                        .frame(width: 7, height: 7)
-                    Text(settings.displayName(for: settings.resolvedDefaultTarget()))
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .glassSurface(14)
-            }
-
-            if !store.sortedConversations.isEmpty {
-                Text("\(store.sortedConversations.count) 个对话 · 全程本地存储")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.top, 4)
-        .padding(.bottom, 2)
-    }
-
-    private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(Palette.accent)
-                Text("开始第一次对话")
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                Text("先挑一句试试，或者直接点右下角新建。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassSurface(26)
-
-            ForEach(suggestions, id: \.1) { item in
-                Button {
-                    quickAsk(item.1)
+                Menu {
+                    ForEach(settings.providers) { p in
+                        Button("\(p.name) · \(p.model)") {
+                            settings.settings.defaultTarget = .remote(providerID: p.id)
+                            settings.flush()
+                        }
+                    }
+                    if LocalBackends.appleOnDevice.available {
+                        Button("Apple 端侧模型") {
+                            settings.settings.defaultTarget = .appleOnDevice
+                            settings.flush()
+                        }
+                    }
+                    ForEach(LocalModelCatalog.all.filter { ModelLibrary.shared.isInstalled($0) }) { m in
+                        Button("\(m.shortName) · 本地") {
+                            settings.settings.defaultTarget = .localFile(modelID: m.id)
+                            settings.flush()
+                        }
+                    }
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: item.0)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Palette.accent)
-                            .frame(width: 30, height: 30)
-                            .background(Palette.accent.opacity(0.14), in: Circle())
-                        Text(item.1)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption.weight(.bold))
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(settings.resolvedDefaultTarget() == nil ? Palette.amber : Palette.mint)
+                            .frame(width: 7, height: 7)
+                        Text(settings.displayName(for: settings.resolvedDefaultTarget()))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
                             .foregroundStyle(.tertiary)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 13)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassSurface(20)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .glassSurface(14)
+                }
+            }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.tertiary)
+            TextField("搜索对话", text: $query)
+                .font(.system(size: 14))
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
             }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 10)
+        .glassSurface(18)
+    }
 
-            Spacer(minLength: 0)
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !query.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("没有匹配的对话")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    Text("换个关键词试试")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassSurface(20)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    ZStack {
+                        Circle().fill(Palette.accent.opacity(0.18))
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(Palette.accent)
+                    }
+                    .frame(width: 46, height: 46)
+                    Text("开始第一次对话")
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    Text("挑一句试试，或者点右下角新建。")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassSurface(22)
+
+                ForEach(suggestions, id: \.1) { item in
+                    Button {
+                        quickAsk(item.1)
+                    } label: {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle().fill(Palette.accent.opacity(0.16))
+                                Image(systemName: item.0)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(Palette.accent)
+                            }
+                            .frame(width: 36, height: 36)
+                            Text(item.1)
+                                .font(.system(size: 14))
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .glassSurface(18)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 
@@ -193,53 +313,57 @@ struct ChatListView: View {
     }
 }
 
-// MARK: - 行
+// MARK: - 会话行（44pt 圆底 + 标题 + 摘要）
 
-struct ConversationRow: View {
+struct SessionRow: View {
     let convo: Conversation
+    var isStreaming: Bool = false
+
+    private var tint: Color { Palette.tint(hashOf: convo.title) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 13) {
+        HStack(spacing: 12) {
             ZStack {
-                Circle()
-                    .fill(LinearGradient(colors: [Palette.accent.opacity(0.85), Palette.violet.opacity(0.85)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 42, height: 42)
+                Circle().fill(tint.opacity(0.18))
                 Image(systemName: "bubble.left.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(tint)
             }
+            .frame(width: 44, height: 44)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(convo.title)
                         .font(.system(size: 15.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(Format.relative(convo.updatedAt))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-
-                Text(convo.preview)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                HStack(spacing: 6) {
-                    if let target = convo.target {
-                        CapsuleTag(text: target.kindLabel, color: Palette.mint, icon: "cpu")
+                    if isStreaming {
+                        PulseDot(color: Palette.mint)
                     }
-                    Text("\(convo.summaryCount) 轮")
-                        .font(.caption2)
+                }
+                Text(convo.preview)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 6)
+
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(Format.relative(convo.updatedAt))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                if let target = convo.target {
+                    Text(target.kindLabel)
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 5).padding(.vertical, 1.5)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
                 }
             }
         }
-        .padding(14)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassSurface(22)
+        .glassSurface(20)
     }
 }
