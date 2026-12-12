@@ -73,17 +73,36 @@ jobs:
       - name: 生成 Xcode 工程
         run: xcodegen generate --spec project.yml
 
-      # ── 可选：编译 llama.cpp 静态 xcframework ────────────────────────────
-      - name: 编译 llama.cpp（可选）
+      # ── 可选：llama.cpp 静态库（仅 iOS 真机 arm64）────────────────────────
+      # 上游 build-xcframework.sh 在打包动态库那步会漏 wuffs 符号（已复现），
+      # 所以这里直接用 CMake 编静态库，App 侧静态链接，不碰它的打包脚本。
+      - name: 编译 llama.cpp 静态库
         if: ${{ inputs.with_llama }}
         run: |
           set -euo pipefail
+          command -v cmake >/dev/null 2>&1 || brew install cmake
+          cmake --version | head -1
           git clone --depth 1 https://github.com/ggml-org/llama.cpp.git llama.cpp
-          cd llama.cpp
-          chmod +x build-xcframework.sh
-          ./build-xcframework.sh
-          ls -la build-apple/ || true
-          test -d build-apple/llama.xcframework
+          cmake -S llama.cpp -B build-llama \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_CURL=OFF \
+            -DGGML_METAL=ON \
+            -DGGML_METAL_EMBED_LIBRARY=ON \
+            -DGGML_OPENMP=OFF \
+            -DGGML_BACKEND_DL=OFF
+          cmake --build build-llama --config Release -j 4 2>&1 | tail -30
+          echo "--- 静态库 ---"
+          find build-llama -name "*.a" -exec ls -lh {} \; | awk '{print $5, $9}'
+          test -n "$(find build-llama -name 'libllama.a' | head -1)"
+          test -f llama.cpp/include/llama.h
 
       - name: 配置编译参数
         id: cfg
@@ -96,7 +115,9 @@ jobs:
           fi
           if [ "${{ inputs.with_llama }}" = "true" ]; then
             COND="$COND LOCAL_LLAMA"
-            EXTRA="FRAMEWORK_SEARCH_PATHS=$(pwd)/llama.cpp/build-apple OTHER_LDFLAGS=-framework\ llama\ -lc++ SWIFT_OBJC_BRIDGING_HEADER=$(pwd)/Support/Llama-Bridging-Header.h"
+            LIBS=$(find build-llama -name '*.a' | tr '\n' ' ')
+            EXTRA="HEADER_SEARCH_PATHS=\"$(pwd)/llama.cpp/include $(pwd)/llama.cpp/ggml/include\" OTHER_LDFLAGS=\"$LIBS -lc++ -framework Metal -framework MetalKit -framework Accelerate -framework Foundation\" SWIFT_OBJC_BRIDGING_HEADER=$(pwd)/Support/Llama-Bridging-Header.h"
+            echo "链接库:"; echo "$LIBS" | tr ' ' '\n' | sed '/^$/d'
           fi
           COND="${COND:- }"
           echo "conditions=$COND" >> "$GITHUB_OUTPUT"
