@@ -42,9 +42,9 @@ final class LlamaEngine: ChatEngine {
             }
             defer { llama_model_free(rawModel) }
 
-            let trained = llama_model_n_ctx_train(rawModel)
+            let trained = Int(llama_model_n_ctx_train(rawModel))
             var cparams = llama_context_default_params()
-            cparams.n_ctx = min(4096, max(512, trained))
+            cparams.n_ctx = UInt32(max(512, min(4096, trained)))
             cparams.n_batch = 256
             cparams.n_threads = Int32(max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
 
