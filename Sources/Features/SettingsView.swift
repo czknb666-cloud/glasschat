@@ -114,24 +114,21 @@ struct SettingsView: View {
             .buttonStyle(.plain)
 
             if auth.isLoggedIn {
-                Button {
-                    Task { await auth.sync(with: store) }
-                } label: {
-                    HStack(spacing: 8) {
-                        if auth.busy { ProgressView().controlSize(.small) }
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("同步对话")
-                            .font(.system(size: 14, weight: .medium))
-                        Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.mint)
+                    Text(auth.siteName.map { "已连接到 \($0)" } ?? "已连接")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if let v = auth.serverVersion {
+                        Text("v\(v)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
                     }
-                    .foregroundStyle(Palette.accent)
-                    .padding(13)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
-                .disabled(auth.busy)
+                .padding(.horizontal, 4)
             }
 
             if let error = auth.error {

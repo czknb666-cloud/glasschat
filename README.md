@@ -2,16 +2,58 @@
 
 # 光语 GlassChat · iOS 本地 AI 客户端
 
-一个纯 SwiftUI 的 iOS 聊天 App，三种模型后端任选，界面按 iOS 26 液态玻璃设计。
+一个纯 SwiftUI 的 iOS 聊天 App：内置 llama.cpp 推理引擎与 Qwen2.5 0.5B 模型，装完即可离线对话；
+也支持接入任意 OpenAI 协议服务商；带账号体系与滑块人机验证，可同步到你自己的服务器。
 
 | | |
 |---|---|
 | Bundle ID | `com.glasschat.app` |
-| 最低系统 | iOS 17.0（液态玻璃效果需要 iOS 26） |
-| 依赖 | 零第三方依赖，只用系统框架 |
-| 打包 | GitHub Actions + XcodeGen，输出未签名 `.ipa` |
+| 版本 | 6.0 (64) |
+| 最低系统 | iOS 17.0（液态玻璃需要 iOS 26） |
+| 体积 | 约 370 MB（其中 398 MB 的内置模型压成 ~365 MB） |
+| 依赖 | App 零第三方依赖；后端零依赖 Node |
 
 ---
+
+## 0. 内置模型（6.0 新增）
+
+`Qwen2.5 0.5B Instruct Q4_K_M` 直接打进 App，**不用下载、不用联网**：
+
+- 模型文件在 `.app/bundled.gguf`，运行时走 `Bundle.main`
+- 模型页显示「Qwen2.5 0.5B（内置）· 随 App 打包 · 无需下载」，可一键设为默认
+- 内置的删不掉（在 App 包里）
+
+> 模型不进 git（单文件 >100MB 推不上 GitHub），由 CI 在打包前下载并塞进 `.app`。
+> 本地构建想要内置模型，手动把 gguf 命名为 `bundled.gguf` 放到 `.app` 根目录即可。
+
+---
+
+## 0.5 后端与账号
+
+`backend/server.mjs` 是一个零依赖 Node 服务：
+
+```bash
+cd glasschat/backend
+PORT=8787 JWT_SECRET=<随机串> DATA_DIR=./data node server.mjs
+```
+
+接口（App 里填 `https://你的域名`，nginx 反代到 8787）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/auth/captcha` | 签发滑块验证码（目标位置 + 容差，2 分钟、一次性） |
+| POST | `/api/auth/register` | 邮箱 + 密码 + 滑块位置 |
+| POST | `/api/auth/login` | 同上 |
+| GET | `/api/me` | 当前用户 |
+| GET | `/api/conversations` | 拉全部对话 |
+| POST | `/api/conversations/sync` | 上传本地 + 拉全量合并 |
+| DELETE | `/api/conversations/:id` | 删除 |
+
+安全：密码 scrypt 加盐、令牌 HMAC-SHA256、验证码服务端校验、对话按用户隔离。
+
+契约自测：`node backend/test-server.mjs http://127.0.0.1:8787`（10 项，含越权与验证码重用）。
+
+App 侧：设置 → 账号 → 填地址 → 登录/注册（拖滑块到圆圈）→ 同步对话。
 
 ## 1. 三种模型后端
 
